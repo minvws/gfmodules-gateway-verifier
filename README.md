@@ -126,8 +126,8 @@ Expected direct service responses:
 
 - `200` for a valid JWT with matching acting identity values
 - `400` for JWT verification failures, required claim failures, or acting identity mismatches
-- `401` for a malformed non-Bearer `Authorization` header
-- `500` when required gateway headers are missing
+- `401` when the `Authorization` header is missing or not a Bearer token, or when the
+  gateway identity headers are missing or invalid
 
 ## Docker Image Builds
 
