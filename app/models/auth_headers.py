@@ -1,7 +1,7 @@
 from typing import Annotated, Any, Self
 
 from fastapi import Request
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 
 class GatewayHeadersError(ValueError):
@@ -14,8 +14,6 @@ class GatewayHeadersError(ValueError):
 
 class AuthHeaders(BaseModel):
     """Identity headers the api-gateway derives from the client's mTLS certificate, plus the client's bearer."""
-
-    model_config = ConfigDict(populate_by_name=True)
 
     certificate_organization_identifier: Annotated[str, Field(alias="x-gf-act-sub", min_length=1)]
     client_domains: Annotated[list[Annotated[str, Field(min_length=1)]], Field(alias="x-gf-act-cn", min_length=1)]
@@ -31,24 +29,10 @@ class AuthHeaders(BaseModel):
 
     @classmethod
     def from_request(cls, req: Request) -> Self:
-        headers = req.headers
-        data: dict[str, Any] = {}
-        for name, field in cls.model_fields.items():
-            header_name = field.alias or name
-            data[name] = headers.get(header_name)
-
+        aliases = [field.alias or name for name, field in cls.model_fields.items()]
         try:
-            return cls(**data)
+            return cls.model_validate({alias: req.headers.get(alias) for alias in aliases})
         except ValidationError as e:
-            raise GatewayHeadersError(cls._header_names(e)) from None
-
-    @classmethod
-    def _header_names(cls, error: ValidationError) -> list[str]:
-        names: list[str] = []
-        for err in error.errors(include_input=False):
-            field_name = str(err["loc"][0]) if err["loc"] else ""
-            field = cls.model_fields.get(field_name)
-            header = (field.alias if field else None) or field_name
-            if header not in names:
-                names.append(header)
-        return names
+            # Validating by alias makes pydantic report the header name itself as the first loc element.
+            invalid = dict.fromkeys(str(err["loc"][0]) for err in e.errors(include_input=False))
+            raise GatewayHeadersError(list(invalid)) from None
