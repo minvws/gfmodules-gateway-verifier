@@ -5,6 +5,7 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx import Response
 
 from app.config import (
     Config,
@@ -144,7 +145,7 @@ class TestORGANIZATION_IDMatching:
 
         response = client.get("/validate", headers=headers())
         assert response.status_code == 400
-        assert "OIN" in response.text
+        assert "does not match JWT organization identifier" in response.text
 
     def test_jwt_oin_null_returns_400(self, client: TestClient, jwt_service: MagicMock) -> None:
         token = MagicMock()
@@ -165,3 +166,106 @@ class TestIdentityHeaders:
 
         assert response.status_code == 200
         assert None not in response.json().values()
+
+
+def _validate(
+    client: TestClient,
+    jwt_service: MagicMock,
+    certificate_organization_identifier: str,
+    act_sub: str,
+    sub: str = ORGANIZATION_ID,
+) -> Response:
+    token = MagicMock()
+    token.claims = json.dumps({"sub": sub, "act": {"sub": act_sub, "cn": "common-name"}})
+    jwt_service.verify.return_value = token
+    response: Response = client.get(
+        "/validate",
+        headers={
+            "x-gf-act-sub": certificate_organization_identifier,
+            "x-gf-act-cn": "common-name",
+            "Authorization": "Bearer valid.jwt.token",
+        },
+    )
+    return response
+
+
+class TestExternalIds:
+    @pytest.mark.parametrize(
+        "certificate_organization_identifier, act_sub",
+        [
+            (CLIENT_ORGANIZATION_ID, CLIENT_ORGANIZATION_ID),
+            (f"oin:{CLIENT_ORGANIZATION_ID}", CLIENT_ORGANIZATION_ID),
+            (CLIENT_ORGANIZATION_ID, f"oin:{CLIENT_ORGANIZATION_ID}"),
+            (f"oin:{CLIENT_ORGANIZATION_ID}", f"oin:{CLIENT_ORGANIZATION_ID}"),
+        ],
+        ids=["both-bare", "prefixed-header", "prefixed-claim", "both-prefixed"],
+    )
+    def test_bare_values_fall_back_to_oin(
+        self, client: TestClient, jwt_service: MagicMock, certificate_organization_identifier: str, act_sub: str
+    ) -> None:
+        response = _validate(client, jwt_service, certificate_organization_identifier, act_sub)
+
+        assert response.status_code == 200
+        assert response.json()["x-gf-act-sub"] == f"oin:{CLIENT_ORGANIZATION_ID}"
+        assert response.json()["x-gf-cert-type"] == "OIN"
+
+    @pytest.mark.parametrize(
+        "external_id, cert_type",
+        [("kvk:12345678", "KVK"), ("ura:12345678", "URA"), (f"oin:{CLIENT_ORGANIZATION_ID}", "OIN")],
+    )
+    def test_cert_type_follows_the_external_id_type(
+        self, client: TestClient, jwt_service: MagicMock, external_id: str, cert_type: str
+    ) -> None:
+        response = _validate(client, jwt_service, external_id, external_id)
+
+        assert response.status_code == 200
+        assert response.json()["x-gf-act-sub"] == external_id
+        assert response.json()["x-gf-cert-type"] == cert_type
+
+    def test_ura_is_compared_after_zero_padding(self, client: TestClient, jwt_service: MagicMock) -> None:
+        response = _validate(client, jwt_service, "ura:123", "ura:00000123")
+
+        assert response.status_code == 200
+        assert response.json()["x-gf-act-sub"] == "ura:00000123"
+
+    @pytest.mark.parametrize(
+        "certificate_organization_identifier, act_sub",
+        [
+            ("kvk:12345678", "ura:12345678"),
+            ("kvk:12345678", "12345678"),  # a bare value is an OIN, and not a valid one
+            (f"oin:{CLIENT_ORGANIZATION_ID}", f"kvk:{CLIENT_ORGANIZATION_ID[:8]}"),
+            (f"oin:{CLIENT_ORGANIZATION_ID}", "abc:12345678"),
+            (f"oin:{CLIENT_ORGANIZATION_ID}", "oin:invalid"),
+        ],
+    )
+    def test_different_or_invalid_claim_returns_400(
+        self, client: TestClient, jwt_service: MagicMock, certificate_organization_identifier: str, act_sub: str
+    ) -> None:
+        response = _validate(client, jwt_service, certificate_organization_identifier, act_sub)
+
+        assert response.status_code == 400
+        assert "does not match JWT organization identifier" in response.text
+
+    @pytest.mark.parametrize("certificate_organization_identifier", ["kvk:1234", "abc:12345678", "12345678"])
+    def test_invalid_certificate_identifier_header_returns_500(
+        self, client: TestClient, jwt_service: MagicMock, certificate_organization_identifier: str
+    ) -> None:
+        response = _validate(client, jwt_service, certificate_organization_identifier, CLIENT_ORGANIZATION_ID)
+
+        assert response.status_code == 500
+
+    @pytest.mark.parametrize("sub", ["00000123", ORGANIZATION_ID, "ura:00000123", "kvk:12345678"])
+    def test_sub_is_passed_on_as_issued(self, client: TestClient, jwt_service: MagicMock, sub: str) -> None:
+        response = _validate(client, jwt_service, CLIENT_ORGANIZATION_ID, CLIENT_ORGANIZATION_ID, sub=sub)
+
+        assert response.status_code == 200
+        assert response.json()["x-gf-sub"] == sub
+
+    @pytest.mark.parametrize("sub", ["ura:123456789", "abc:12345678", "oin:"])
+    def test_sub_with_an_invalid_type_or_value_returns_400(
+        self, client: TestClient, jwt_service: MagicMock, sub: str
+    ) -> None:
+        response = _validate(client, jwt_service, CLIENT_ORGANIZATION_ID, CLIENT_ORGANIZATION_ID, sub=sub)
+
+        assert response.status_code == 400
+        assert "Invalid `sub` organization identifier" in response.text
