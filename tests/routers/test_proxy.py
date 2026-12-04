@@ -99,7 +99,7 @@ class TestProxyValidation:
         response = client.post(
             "/proxy",
             headers={
-                "x-gf-act-sub": "organization-id",
+                "x-gf-act-sub": CLIENT_ORGANIZATION_ID,
                 "x-gf-act-cn": "common-name",
                 "Authorization": "INVALID",
             },
@@ -110,7 +110,7 @@ class TestProxyValidation:
         response = client.post(
             "/proxy",
             headers={
-                "x-gf-act-sub": "organization-id",
+                "x-gf-act-sub": CLIENT_ORGANIZATION_ID,
                 "x-gf-act-cn": "common-name",
             },
         )
@@ -129,7 +129,7 @@ class TestProxyValidation:
         response = client.post(
             "/proxy",
             headers={
-                "x-gf-act-sub": "organization-id",
+                "x-gf-act-sub": CLIENT_ORGANIZATION_ID,
             },
         )
         assert response.status_code == 500
@@ -161,7 +161,7 @@ class TestProxyForwarding:
             client.post("/proxy", headers=headers())
             sent_headers = mock_req.call_args[1]["headers"]
             assert "x-gf-act-sub" in sent_headers
-            assert sent_headers["x-gf-act-sub"] == CLIENT_ORGANIZATION_ID
+            assert sent_headers["x-gf-act-sub"] == f"oin:{CLIENT_ORGANIZATION_ID}"
 
     def test_original_body_forwarded(self, client: TestClient) -> None:
         with patch("app.routers.proxy.http_requests.request", return_value=kong_ok()) as mock_req:

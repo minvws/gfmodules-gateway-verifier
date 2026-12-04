@@ -48,13 +48,22 @@ The Gateway Verifier service:
 - Validates JWT signature and claims (`iss`, `aud`, `exp`, `nbf`, `iat`) against configured issuer/audience and JWKS
 - Requires JWT `act.sub` and `act.cn` to match `X-GF-Act-Sub` and `X-GF-Act-Cn`
 
+Organization identifiers are external ids that carry their type: `oin:<OIN>`,
+`ura:<URA>` or `kvk:<KVK>`. `X-GF-Act-Sub` and `act.sub` are compared as
+external ids; a value without a type prefix is treated as an OIN, until Kong
+and the OAuth Service send external ids. A URA shorter than 8 digits is
+left-padded with zeros. An invalid `X-GF-Act-Sub` is treated like a missing
+header (`500`); an invalid `act.sub` does not match (`400`). The JWT `sub` (the
+represented organization) is passed on as issued, but rejected (`400`) when it
+carries a type prefix with an invalid value.
+
 On success, `/validate` returns these identity values as JSON:
 
-- `x-gf-cert-type`
+- `x-gf-cert-type` (`OIN`, `KVK` or `URA`: the type of `x-gf-act-sub`)
 - `x-gf-audience`
 - `x-gf-scope`
-- `x-gf-sub`
-- `x-gf-act-sub`
+- `x-gf-sub` (as issued in the JWT `sub`)
+- `x-gf-act-sub` (the external id, e.g. `oin:00000001123456700000`)
 - `x-gf-act-cn`
 - `x-gf-organization-name`
 - `x-gf-client-id`
