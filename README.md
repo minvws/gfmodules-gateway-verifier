@@ -2,26 +2,6 @@
 
 This app is the Gateway Verifier for the NVI and PRS and is part of the 'Generieke Functies, lokalisatie en addressering' project of the Ministry of Health, Welfare and Sport of the Dutch government. This repository contains a FastAPI service that validates protected gateway requests using a bearer JWT and the acting identity supplied by the gateway.
 
-> [!CAUTION]
->
-> ## Disclaimer
->
-> This project and all associated code serve solely as **documentation and demonstration purposes**
-> to illustrate potential system communication patterns and architectures.
->
-> This codebase:
->
-> - Is NOT intended for production use
-> - Does NOT represent a final specification
-> - Should NOT be considered feature-complete or secure
-> - May contain errors, omissions, or oversimplified implementations
-> - Has NOT been tested or hardened for real-world scenarios
->
-> The code examples are *only* meant to help understand concepts and demonstrate possibilities.
->
-> By using or referencing this code, you acknowledge that you do so at your own risk and that
-> the authors assume no liability for any consequences of its use.
-
 ## What This Service Does
 
 In production, Kong processes a protected request in this order:
@@ -170,3 +150,28 @@ To keep local editor/IDE files out of version control, configure a global ignore
 ```bash
 git config --global core.excludesfile ~/.gitignore
 ```
+
+> [!CAUTION]
+>
+> ## Disclaimer
+>
+> This project and all associated code are currently in active development in
+> preparation for the generic functions specifications. This codebase does
+> **not** represent a final or normative specification and is subject to
+> breaking changes. It should **not** be considered feature complete or fully
+> tested.
+>
+> This codebase is **not** intended or designed for deployment or operation by
+> third parties. **No** assurance is provided that this codebase is suitable for
+> production use by any party other than the authors themselves. Any
+> deployment, operation, or use of this codebase by third parties is undertaken
+> at that party's own risk.
+>
+> The code in this repository is provided "as-is" without any warranties,
+> subject to the terms and conditions of the European Union Public Licence
+> (EUPL) v1.2 (see the [License](./LICENSE.md)). By using, referencing, or
+> reusing any part of this code, you acknowledge that you do so entirely at your
+> own risk and responsibility. The authors and maintainers assume no liability
+> for any direct or indirect consequences, damages, or issues resulting from the
+> use or reuse of this codebase, except to the extent provided under applicable
+> law and the EUPL v1.2.
