@@ -100,7 +100,8 @@ def test_missing_header_logs_005(client: TestClient, caplog: pytest.LogCaptureFi
         client.get("/validate", headers={"x-gf-act-sub": CLIENT_ORGANIZATION_ID, "x-gf-act-cn": CLIENT_COMMON_NAME})
     record = _record(caplog, Log.MISSING_AUTHORIZATION_HEADER.event_id)
     assert record.token_present is False  # type: ignore[attr-defined]
-    assert record.certificate_organization_identifier == CLIENT_ORGANIZATION_ID  # type: ignore[attr-defined]
+    # A bare certificate organization identifier is an OIN, and logged with its type
+    assert record.certificate_organization_identifier == f"oin:{CLIENT_ORGANIZATION_ID}"  # type: ignore[attr-defined]
     assert not hasattr(record, "request_headers")
 
 
@@ -121,6 +122,19 @@ def test_invalid_gateway_header_value_is_never_logged(client: TestClient, caplog
     record = _record(caplog, Log.GATEWAY_HEADERS_INVALID.event_id)
     assert record.invalid_headers == ["x-gf-act-cn"]  # type: ignore[attr-defined]
     assert record.exc_info is None
+    for r in caplog.records:
+        assert "INJECTED-MARKER" not in r.getMessage()
+        assert "INJECTED-MARKER" not in repr(vars(r))
+
+
+def test_invalid_certificate_organization_identifier_is_reported_by_header_name(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG):
+        response = client.get("/validate", headers={**headers(), "x-gf-act-sub": "kvk:INJECTED-MARKER"})
+    assert response.status_code == 401
+    record = _record(caplog, Log.GATEWAY_HEADERS_INVALID.event_id)
+    assert record.invalid_headers == ["x-gf-act-sub"]  # type: ignore[attr-defined]
     for r in caplog.records:
         assert "INJECTED-MARKER" not in r.getMessage()
         assert "INJECTED-MARKER" not in repr(vars(r))
@@ -168,7 +182,7 @@ def test_missing_or_invalid_act_logs_missing_act_claim(
         response = client.get("/validate", headers=headers())
     assert response.status_code == 400
     record = _record(caplog, Log.MISSING_ACT_CLAIM.event_id)
-    assert record.certificate_organization_identifier == CLIENT_ORGANIZATION_ID  # type: ignore[attr-defined]
+    assert record.certificate_organization_identifier == f"oin:{CLIENT_ORGANIZATION_ID}"  # type: ignore[attr-defined]
 
 
 def test_missing_act_sub_logs_missing_organization_claim(
@@ -186,7 +200,7 @@ def test_missing_act_sub_logs_missing_organization_claim(
     with caplog.at_level(logging.DEBUG):
         client.get("/validate", headers=headers())
     record = _record(caplog, Log.MISSING_ORGANIZATION_CLAIM.event_id)
-    assert record.certificate_organization_identifier == CLIENT_ORGANIZATION_ID  # type: ignore[attr-defined]
+    assert record.certificate_organization_identifier == f"oin:{CLIENT_ORGANIZATION_ID}"  # type: ignore[attr-defined]
 
 
 def test_oin_mismatch_logs_003(client: TestClient, jwt_service: MagicMock, caplog: pytest.LogCaptureFixture) -> None:
@@ -202,7 +216,7 @@ def test_oin_mismatch_logs_003(client: TestClient, jwt_service: MagicMock, caplo
     with caplog.at_level(logging.DEBUG):
         client.get("/validate", headers=headers())
     record = _record(caplog, Log.ORGANIZATION_AUTHORIZATION_MISMATCH.event_id)
-    assert record.certificate_organization_identifier == CLIENT_ORGANIZATION_ID  # type: ignore[attr-defined]
+    assert record.certificate_organization_identifier == f"oin:{CLIENT_ORGANIZATION_ID}"  # type: ignore[attr-defined]
     assert record.token_organization_identifier == OTHER_ORGANIZATION_ID  # type: ignore[attr-defined]
 
 
@@ -221,7 +235,7 @@ def test_common_name_mismatch_logs_common_name_authorization_mismatch(
     with caplog.at_level(logging.DEBUG):
         client.get("/validate", headers=headers())
     record = _record(caplog, Log.COMMON_NAME_AUTHORIZATION_MISMATCH.event_id)
-    assert record.certificate_organization_identifier == CLIENT_ORGANIZATION_ID  # type: ignore[attr-defined]
+    assert record.certificate_organization_identifier == f"oin:{CLIENT_ORGANIZATION_ID}"  # type: ignore[attr-defined]
     assert record.token_common_name == "other-common-name"  # type: ignore[attr-defined]
     assert record.client_domains == [CLIENT_COMMON_NAME]  # type: ignore[attr-defined]
 
@@ -281,7 +295,7 @@ def test_success_logs_004(client: TestClient, caplog: pytest.LogCaptureFixture) 
         response = client.get("/validate", headers=headers())
     assert response.status_code == 200
     record = _record(caplog, Log.AUTHENTICATION_SUCCESS.event_id)
-    assert record.certificate_organization_identifier == CLIENT_ORGANIZATION_ID  # type: ignore[attr-defined]
+    assert record.certificate_organization_identifier == f"oin:{CLIENT_ORGANIZATION_ID}"  # type: ignore[attr-defined]
     assert record.represented_organization_identifier == ORGANIZATION_ID  # type: ignore[attr-defined]
     assert record.client_id == CLIENT_ID  # type: ignore[attr-defined]
     assert record.token_id == TOKEN_ID  # type: ignore[attr-defined]
