@@ -10,6 +10,7 @@ from app.config import Config, get_config
 from app.container import get_jwt_service
 from app.logging.events import Log
 from app.models.auth_headers import AuthHeaders, GatewayHeadersError
+from app.models.external_id import ExternalId
 from app.services.jwt import JwtException, JWTService
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ def _aud_str(aud: object) -> str:
 
 def _client_fields(auth_headers: AuthHeaders, claims: dict[str, Any]) -> dict[str, Any]:
     return {
-        "certificate_organization_identifier": auth_headers.certificate_organization_identifier,
+        "certificate_organization_identifier": str(auth_headers.certificate_organization_identifier),
         "client_id": claims.get("client_id"),
         "token_id": claims.get("jti"),
     }
@@ -58,7 +59,7 @@ def run_validate(
             "request to protected endpoint without Authorization header",
             fields={
                 "token_present": False,
-                "certificate_organization_identifier": auth_headers.certificate_organization_identifier,
+                "certificate_organization_identifier": str(auth_headers.certificate_organization_identifier),
             },
         )
         return PlainTextResponse("Bearer authorization header is required", status_code=401)
@@ -72,7 +73,7 @@ def run_validate(
         return PlainTextResponse("Bearer authorization header is required", status_code=401)
 
     token = auth_headers.bearer[len("Bearer ") :]
-    return _validate_oin(
+    return _validate_token(
         auth_headers=auth_headers,
         token=token,
         jwt_service=jwt_service,
@@ -80,7 +81,14 @@ def run_validate(
     )
 
 
-def _validate_oin(
+def _parse_external_id(value: Any, with_oin_fallback: bool) -> ExternalId | None:
+    try:
+        return ExternalId.with_oin_fallback(value) if with_oin_fallback else ExternalId(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _validate_token(
     auth_headers: AuthHeaders,
     token: str,
     jwt_service: JWTService,
@@ -117,16 +125,33 @@ def _validate_oin(
             "missing organization claim in token",
             fields=_client_fields(auth_headers, claims),
         )
-        return PlainTextResponse("Missing OIN claim in token", status_code=400)
+        return PlainTextResponse("Missing organization identifier claim in token", status_code=400)
 
-    if str(act_sub) != str(auth_headers.certificate_organization_identifier):
+    # A bare act.sub is an OIN, like the certificate organization identifier
+    act_external_id = _parse_external_id(act_sub, with_oin_fallback=True)
+    if act_external_id != auth_headers.certificate_organization_identifier:
         gflog.emit(
             logger,
             Log.ORGANIZATION_AUTHORIZATION_MISMATCH,
             "certificate organization does not match JWT organization",
             fields={**_client_fields(auth_headers, claims), "token_organization_identifier": str(act_sub)},
         )
-        return PlainTextResponse("Certificate OIN does not match JWT OIN", status_code=400)
+        return PlainTextResponse(
+            "Certificate organization identifier does not match JWT organization identifier", status_code=400
+        )
+    assert act_external_id is not None
+
+    # The represented organization is passed on as issued: a bare sub is a URA number for the NVI and an OIN for
+    # the PRS. Only a sub that carries a type is validated.
+    sub = claims.get("sub")
+    if isinstance(sub, str) and ":" in sub and _parse_external_id(sub, with_oin_fallback=False) is None:
+        gflog.emit(
+            logger,
+            Log.MISSING_ORGANIZATION_CLAIM,
+            "invalid represented organization claim in token",
+            fields=_client_fields(auth_headers, claims),
+        )
+        return PlainTextResponse("Invalid `sub` organization identifier in token", status_code=400)
 
     act_cn = act.get("cn")
     if act_cn not in auth_headers.client_domains:
@@ -144,11 +169,11 @@ def _validate_oin(
         return PlainTextResponse("JWT `act.cn` does not match certificate CommonName", status_code=400)
 
     headers: dict[str, str | None] = {
-        "x-gf-cert-type": "OIN",
+        "x-gf-cert-type": act_external_id.type.upper(),
         "x-gf-audience": _aud_str(claims.get("aud")),
         "x-gf-scope": claims.get("scope", ""),
-        "x-gf-sub": claims.get("sub"),  # this is the parent org (RFC. 8693)
-        "x-gf-act-sub": act_sub,
+        "x-gf-sub": sub,  # this is the parent org (RFC. 8693)
+        "x-gf-act-sub": act_external_id.value,
         "x-gf-act-cn": act_cn,
         "x-gf-organization-name": claims.get("organization_name"),
         "x-gf-client-id": claims.get("client_id"),  # Identifier of client that requested the token (RFC. 8693)
@@ -178,7 +203,7 @@ def _validate_oin(
                         "x-gf-audience": "nvi",
                         "x-gf-scope": "nvi:localize",
                         "x-gf-sub": "00000001123456780000",
-                        "x-gf-act-sub": "00000001123456700000",
+                        "x-gf-act-sub": "oin:00000001123456700000",
                         "x-gf-act-cn": "example-common-name",
                         "x-gf-organization-name": "Example Healthcare Organization",
                         "x-gf-client-id": "example-client-id",
@@ -200,13 +225,17 @@ def _validate_oin(
                             "summary": "Missing or invalid act claim",
                             "value": "Missing or invalid `act` in claims",
                         },
-                        "missing_oin": {
+                        "missing_organization": {
                             "summary": "Missing acting organization identifier",
-                            "value": "Missing OIN claim in token",
+                            "value": "Missing organization identifier claim in token",
                         },
-                        "oin_mismatch": {
+                        "organization_mismatch": {
                             "summary": "Acting organization mismatch",
-                            "value": "Certificate OIN does not match JWT OIN",
+                            "value": "Certificate organization identifier does not match JWT organization identifier",
+                        },
+                        "invalid_sub": {
+                            "summary": "Represented organization identifier with an invalid type or value",
+                            "value": "Invalid `sub` organization identifier in token",
                         },
                         "common_name_mismatch": {
                             "summary": "Acting common name mismatch",

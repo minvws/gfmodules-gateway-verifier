@@ -3,6 +3,8 @@ from typing import Annotated, Any, Self
 from fastapi import Request
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from app.models.external_id import ExternalId
+
 
 class GatewayHeadersError(ValueError):
     """The gateway-injected identity headers are missing or invalid. Carries only header names, never values."""
@@ -15,10 +17,17 @@ class GatewayHeadersError(ValueError):
 class AuthHeaders(BaseModel):
     """Identity headers the api-gateway derives from the client's mTLS certificate, plus the client's bearer."""
 
-    certificate_organization_identifier: Annotated[str, Field(alias="x-gf-act-sub", min_length=1)]
+    certificate_organization_identifier: Annotated[ExternalId, Field(alias="x-gf-act-sub")]
     client_domains: Annotated[list[Annotated[str, Field(min_length=1)]], Field(alias="x-gf-act-cn", min_length=1)]
     # Supplied by the client, not the gateway, so a missing value is a client error and validated by the caller.
     bearer: Annotated[str | None, Field(alias="Authorization")] = None
+
+    @field_validator("certificate_organization_identifier", mode="before")
+    @classmethod
+    def _default_to_oin(cls, value: Any) -> Any:
+        if isinstance(value, str) and ":" not in value:
+            return f"oin:{value}"
+        return value
 
     @field_validator("client_domains", mode="before")
     @classmethod
